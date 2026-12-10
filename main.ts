@@ -58,4 +58,7 @@ for (const entry of entries as unknown[]) {
 
 mkdirSync(outDir, { recursive: true });
 writeFileSync(join(outDir, 'POSTS.json'), payload!);
-process.stdout.write(`carried ${entries.length} post address(es) to ${outDir}\n`);
+const handles = [...unique].map((address) => address.split('/')[3]);
+process.stdout.write(
+  `carried ${entries.length} post address(es) by @${handles[0]} to ${outDir}\n`,
+);
