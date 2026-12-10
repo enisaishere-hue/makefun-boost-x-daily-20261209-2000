@@ -1,70 +1,61 @@
-// Entry program for boost-x-daily-20261209-2000, the make.fun bounty that
-// rewards boosting make.fun's newest posts on X.
+// Boost entry carrier for the 2026-12-09 edition.
 //
-// The scored artefact is the set of public X posts listed in POSTS.json:
-// four quote posts from one account, each answering a different recent
-// @makefunai post, each carrying make.fun or @makefunai plus the play code
-// makefun-spoon-canoe-garland, and each answered post liked by that account.
-// This program only has to deliver that list to the grader unchanged.
+// The bounty scores four public quote posts on X, named in POSTS.json.
+// This program's single job is to hand that file to the grader exactly
+// as committed: read it from the bot folder, sanity-check its shape,
+// then place an identical copy in the output folder.
 //
-// Behaviour:
-//   1. Locate POSTS.json in the bot directory (MAKEFUN_BOT_DIR, default /bot).
-//   2. Parse it and confirm it holds a "posts" array of 1 to 4 strings.
-//   3. Confirm every string is an x.com status address.
-//   4. Write the original bytes to POSTS.json in the output directory
-//      (MAKEFUN_OUTPUT_DIR, default /output) and exit 0.
-//
-// The output directory is created if missing and is never deleted, renamed
-// or re-permissioned. Writing the source bytes verbatim keeps two runs
-// byte-identical. No network, no clock, no randomness, no dependencies:
-// Node's standard library is enough.
-//
-// Local trial:
-//   mkdir -p out && MAKEFUN_BOT_DIR=. MAKEFUN_OUTPUT_DIR=out node main.ts
+// Deterministic by construction: no network calls, no clock reads, no
+// random values, and the bytes written are the bytes read, so repeated
+// runs produce identical output. Standard library only.
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const botDirectory = process.env.MAKEFUN_BOT_DIR ?? '/bot';
-const outputDirectory = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
-const sourceFile = join(botDirectory, 'POSTS.json');
-const targetFile = join(outputDirectory, 'POSTS.json');
+const botDir = process.env.MAKEFUN_BOT_DIR || '/bot';
+const outDir = process.env.MAKEFUN_OUTPUT_DIR || '/output';
 
-function stop(reason: string): never {
-  console.error(`boost-x entry: ${reason}`);
+function fail(message: string): never {
+  process.stderr.write(`boost carrier: ${message}\n`);
   process.exit(1);
 }
 
-let rawBytes: Buffer;
+const sourcePath = join(botDir, 'POSTS.json');
+
+let payload: Buffer;
 try {
-  rawBytes = readFileSync(sourceFile);
-} catch (error) {
-  stop(`cannot read ${sourceFile}: ${(error as Error).message}`);
+  payload = readFileSync(sourcePath);
+} catch (err) {
+  fail(`could not open ${sourcePath} (${(err as Error).message})`);
 }
 
-let parsed: unknown;
+let document: unknown;
 try {
-  parsed = JSON.parse(rawBytes!.toString('utf8'));
-} catch (error) {
-  stop(`POSTS.json is not valid JSON: ${(error as Error).message}`);
+  document = JSON.parse(payload!.toString('utf8'));
+} catch (err) {
+  fail(`POSTS.json does not parse (${(err as Error).message})`);
 }
 
-const posts = (parsed as { posts?: unknown } | null)?.posts;
-if (!Array.isArray(posts) || posts.length < 1 || posts.length > 4) {
-  stop('POSTS.json must contain a "posts" array with between 1 and 4 entries');
+const entries = (document as { posts?: unknown } | null)?.posts;
+if (!Array.isArray(entries)) {
+  fail('POSTS.json needs a top-level "posts" array');
+}
+if (entries.length === 0 || entries.length > 4) {
+  fail(`expected 1 to 4 post addresses, found ${entries.length}`);
 }
 
-const statusPattern = /^https:\/\/(x\.com|twitter\.com)\/[^/]+\/status\/\d+$/;
-const seen = new Set<string>();
-for (const post of posts as unknown[]) {
-  if (typeof post !== 'string' || !statusPattern.test(post)) {
-    stop(`not an X status address: ${String(post)}`);
+const addressShape = /^https:\/\/(x\.com|twitter\.com)\/[^/]+\/status\/[0-9]+$/;
+const unique = new Set<string>();
+for (const entry of entries as unknown[]) {
+  if (typeof entry !== 'string' || !addressShape.test(entry)) {
+    fail(`entry is not an X status address: ${String(entry)}`);
   }
-  if (seen.has(post)) {
-    stop(`duplicate post address: ${post}`);
+  if (unique.has(entry)) {
+    fail(`entry listed twice: ${entry}`);
   }
-  seen.add(post);
+  unique.add(entry);
 }
 
-mkdirSync(outputDirectory, { recursive: true });
-writeFileSync(targetFile, rawBytes!);
+mkdirSync(outDir, { recursive: true });
+writeFileSync(join(outDir, 'POSTS.json'), payload!);
+process.stdout.write(`carried ${entries.length} post address(es) to ${outDir}\n`);
